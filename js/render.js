@@ -66,6 +66,31 @@ export async function renderCardCanvas({ width, height, data, fieldValues = null
   }
 }
 
+// Render a card at a chosen output size in pixels rather than its authored size.
+// fit=true keeps the card's proportions inside outW×outH; fit=false fills the
+// box exactly (stretching if the proportions differ). The card is re-rendered at
+// the matching scale, so text and shapes stay sharp when sizing up.
+export async function renderCardCanvasSized({ width, height, data, fieldValues = null, outW, outH, fit = true }) {
+  const rotated = (((fieldValues && fieldValues.__rotation) || 0) % 180) !== 0;
+  const ew = rotated ? height : width, eh = rotated ? width : height;
+  let w = Math.max(1, Math.round(outW)), h = Math.max(1, Math.round(outH));
+  if (fit) {
+    const s = Math.min(w / ew, h / eh);
+    const fw = Math.max(1, Math.round(ew * s)), fh = Math.max(1, Math.round(eh * s));
+    // a 1px rounding miss on a card that matches the box should still land on the box
+    w = Math.abs(fw - w) <= 1 ? w : fw;
+    h = Math.abs(fh - h) <= 1 ? h : fh;
+  }
+  const src = await renderCardCanvas({ width, height, data, fieldValues, pixelRatio: Math.max(w / ew, h / eh) });
+  if (src.width === w && src.height === h) return src;
+  const out = document.createElement("canvas");
+  out.width = w; out.height = h;
+  const ctx = out.getContext("2d");
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(src, 0, 0, w, h);
+  return out;
+}
+
 export async function renderCardDataURL(opts) {
   const canvas = await renderCardCanvas(opts);
   return canvas.toDataURL("image/png");

@@ -72,7 +72,13 @@ function buildContext(width, height, data) {
     try {
       const url = await uploadImage(file);
       const img = await loadImage(url);
-      const node = new Konva.Image({ x: 0, y: 0, width: engine.width, height: engine.height, image: img });
+      // Place it at its own proportions: as large as fits on the card, centred.
+      // (It used to be stretched to the card, which squashed anything not card-shaped.)
+      const iw = img.naturalWidth || img.width || engine.width;
+      const ih = img.naturalHeight || img.height || engine.height;
+      const fitS = Math.min(engine.width / iw, engine.height / ih);
+      const w = iw * fitS, h = ih * fitS;
+      const node = new Konva.Image({ x: (engine.width - w) / 2, y: (engine.height - h) / 2, width: w, height: h, image: img });
       node.setAttr("role", "staticImage");
       node.setAttr("src", url);
       engine.addNode(node);

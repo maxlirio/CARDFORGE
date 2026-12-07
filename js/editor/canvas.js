@@ -299,8 +299,21 @@ export class CanvasEngine {
     // de-dupe while preserving order
     this.selection = nodes.filter((n, i) => n && nodes.indexOf(n) === i);
     this.transformer.nodes(this.selection);
+    this.syncRatioLock();
     this.uiLayer.batchDraw();
     this._emit("select", this.selection);
+  }
+
+  // Images keep their proportions when resized: corner handles only, scaling both
+  // sides together. Unticking "Keep proportions" on an image (lockRatio=false)
+  // brings back the side handles and free stretching.
+  syncRatioLock() {
+    const lock = this.selection.some(isRatioLocked);
+    this.transformer.keepRatio(lock);
+    this.transformer.enabledAnchors(lock
+      ? ["top-left", "top-right", "bottom-left", "bottom-right"]
+      : ["top-left", "top-center", "top-right", "middle-right", "middle-left", "bottom-left", "bottom-center", "bottom-right"]);
+    this.uiLayer.batchDraw();
   }
 
   select(node) { this.selectMany(node ? [node] : []); }
@@ -330,4 +343,9 @@ export class CanvasEngine {
     this._ro?.disconnect();
     this.stage.destroy();
   }
+}
+
+// An image holds its proportions unless the user has unticked the lock on it.
+export function isRatioLocked(node) {
+  return !!node && node.className === "Image" && node.getAttr("lockRatio") !== false;
 }

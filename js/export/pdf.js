@@ -2,7 +2,7 @@
 // size, with optional crop marks. Cards are assumed authored at 300 DPI.
 
 import { renderCardDataURL } from "../render.js";
-import { jsonOptionsMarkup, exportItemsJSON } from "./json.js";
+import { jsonOptionsMarkup, wireJsonOptions, exportItemsJSON } from "./json.js";
 import { modal } from "../ui/modal.js";
 import { safeName } from "./png.js";
 import { fileToDataURL } from "../supabase.js";
@@ -114,6 +114,7 @@ export async function printJobDialog(fronts, catalog, scopeLabel, fileName) {
   const first = fronts[0];
   const realW = (first.width / DPI) * MM_PER_IN;
   const realH = (first.height / DPI) * MM_PER_IN;
+  const [firstWpx, firstHpx] = effDims(first);
   catalog = (catalog || []).slice();       // mutable (uploads pushed here)
   const backSel = new Array(fronts.length).fill("none"); // per-front chosen back id
 
@@ -125,15 +126,18 @@ export async function printJobDialog(fronts, catalog, scopeLabel, fileName) {
         <option value="pdf">PDF — print sheet</option>
         <option value="json">JSON — card data + images</option>
       </select></div>
-    <div id="pj-json-opts" style="display:none">${jsonOptionsMarkup()}</div>
+    <div id="pj-json-opts" style="display:none">${jsonOptionsMarkup(firstWpx, firstHpx)}</div>
     <div id="pj-print-opts">
     <div class="prop-row"><label>Paper</label>
       <select id="pj-paper"><option value="letter">${PAPER.letter.label}</option><option value="a4">${PAPER.a4.label}</option></select></div>
     <div class="prop-row"><label>Card size</label>
-      <select id="pj-size"><option value="real">Real card size (${realW.toFixed(1)}×${realH.toFixed(1)} mm)</option><option value="custom">Custom…</option></select></div>
-    <div class="prop-row" id="pj-custom-row" style="display:none"><label>Custom (mm)</label>
-      <span style="display:flex;gap:6px"><input id="pj-cw" type="number" min="10" max="300" value="${realW.toFixed(1)}" style="width:60px"/>
-      <input id="pj-ch" type="number" min="10" max="300" value="${realH.toFixed(1)}" style="width:60px"/></span></div>
+      <select id="pj-size"><option value="real">Real card size (${realW.toFixed(1)}×${realH.toFixed(1)} mm · ${first.width}×${first.height} px)</option><option value="custom">Custom…</option></select></div>
+    <div class="prop-row" id="pj-custom-row" style="display:none"><label>Custom</label>
+      <span style="display:flex;gap:6px"><input id="pj-cw" type="number" min="1" step="any" value="${realW.toFixed(1)}" style="width:64px"/>
+      <input id="pj-ch" type="number" min="1" step="any" value="${realH.toFixed(1)}" style="width:64px"/>
+      <select id="pj-cunit" style="width:62px;flex:none" title="Pixels are at ${DPI} per inch, the same scale cards are designed at">
+        <option value="mm">mm</option><option value="px">px</option></select></span></div>
+    <div class="prop-row" id="pj-clock-row" style="display:none"><label>Keep proportions</label><input id="pj-clock" type="checkbox" checked/></div>
     <div class="prop-row"><label>Copies of each</label><input id="pj-copies" type="number" min="1" max="200" value="1"/></div>
     <div class="prop-row"><label>Margin (mm)</label><input id="pj-margin" type="number" min="0" max="30" value="8"/></div>
     <div class="prop-row"><label>Gap (mm)</label><input id="pj-gap" type="number" min="0" max="20" value="2"/></div>
@@ -151,7 +155,38 @@ export async function printJobDialog(fronts, catalog, scopeLabel, fileName) {
   `;
   const sizeSel = body.querySelector("#pj-size");
   body.querySelector("#pj-custom-row");
-  sizeSel.addEventListener("change", () => { body.querySelector("#pj-custom-row").style.display = sizeSel.value === "custom" ? "" : "none"; });
+  sizeSel.addEventListener("change", () => {
+    const d = sizeSel.value === "custom" ? "" : "none";
+    body.querySelector("#pj-custom-row").style.display = d;
+    body.querySelector("#pj-clock-row").style.display = d;
+  });
+
+  // Custom size can be typed in millimetres or in pixels (at 300 per inch).
+  const cw = body.querySelector("#pj-cw"), ch = body.querySelector("#pj-ch"), cunit = body.querySelector("#pj-cunit");
+  const PX_PER_MM = DPI / MM_PER_IN;
+  let unit = "mm";
+  cunit.addEventListener("change", () => {
+    for (const el of [cw, ch]) {
+      const v = parseFloat(el.value);
+      if (!(v > 0)) continue;
+      el.value = cunit.value === "px" ? Math.round(v * PX_PER_MM) : (v / PX_PER_MM).toFixed(1);
+    }
+    unit = cunit.value;
+  });
+  // Proportions are locked to the card's own shape unless the box is unticked:
+  // typing one side fills in the other.
+  const clock = body.querySelector("#pj-clock");
+  const fmt = (v) => (unit === "px" ? String(Math.round(v)) : v.toFixed(1));
+  const follow = (from, to, ratio) => { const v = parseFloat(from.value); if (clock.checked && v > 0) to.value = fmt(v * ratio); };
+  cw.addEventListener("input", () => follow(cw, ch, firstHpx / firstWpx));
+  ch.addEventListener("input", () => follow(ch, cw, firstWpx / firstHpx));
+  clock.addEventListener("change", () => follow(cw, ch, firstHpx / firstWpx));
+  const customMm = (el, fallback) => {
+    const v = parseFloat(el.value);
+    if (!(v > 0)) return fallback;
+    return unit === "px" ? v / PX_PER_MM : v;
+  };
+  const readJsonPx = wireJsonOptions(body, firstWpx, firstHpx);
 
   const listEl = body.querySelector("#pj-list");
   const setAll = body.querySelector("#pj-setall");
@@ -219,8 +254,9 @@ export async function printJobDialog(fronts, catalog, scopeLabel, fileName) {
         chunk: Number(body.querySelector("#pj-json-chunk").value),
         paper: body.querySelector("#pj-paper").value,
         sizeMode: sizeSel.value,
-        customWmm: parseFloat(body.querySelector("#pj-cw").value) || realW,
-        customHmm: parseFloat(body.querySelector("#pj-ch").value) || realH,
+        pxSize: readJsonPx(),
+        customWmm: customMm(cw, realW),
+        customHmm: customMm(ch, realH),
         copies: Math.max(1, parseInt(body.querySelector("#pj-copies").value) || 1),
         margin: parseFloat(body.querySelector("#pj-margin").value) || 0,
         gap: parseFloat(body.querySelector("#pj-gap").value) || 0,

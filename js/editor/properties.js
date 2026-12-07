@@ -3,7 +3,7 @@
 
 const Konva = window.Konva;
 import { createFontCombo, createBoldItalic } from "../ui/text-controls.js";
-import { applyFade } from "./canvas.js";
+import { applyFade, isRatioLocked } from "./canvas.js";
 
 export class PropertiesPanel {
   constructor(hostEl, engine, { onChange }) {
@@ -103,8 +103,27 @@ export class PropertiesPanel {
       g.appendChild(num("W", () => node.radiusX() * 2, (v) => node.radiusX(Math.max(1, v) / 2)));
       g.appendChild(num("H", () => node.radiusY() * 2, (v) => node.radiusY(Math.max(1, v) / 2)));
     } else if (typeof node.width === "function" && cls !== "Line") {
-      g.appendChild(num("W", () => node.width() * node.scaleX(), (v) => { node.width(Math.max(1, v)); node.scaleX(1); }));
-      g.appendChild(num("H", () => node.height() * node.scaleY(), (v) => { node.height(Math.max(1, v)); node.scaleY(1); }));
+      // Images: typing one side moves the other with it while proportions are kept.
+      const curW = () => node.width() * node.scaleX(), curH = () => node.height() * node.scaleY();
+      const setSize = (w, h) => { node.width(Math.max(1, w)); node.scaleX(1); node.height(Math.max(1, h)); node.scaleY(1); };
+      const relabel = () => { if (isRatioLocked(node)) queueMicrotask(() => this.render([node])); };
+      g.appendChild(num("W", curW, (v) => {
+        v = Math.max(1, v);
+        if (isRatioLocked(node)) { setSize(v, v * curH() / curW()); relabel(); }
+        else { node.width(v); node.scaleX(1); }
+      }));
+      g.appendChild(num("H", curH, (v) => {
+        v = Math.max(1, v);
+        if (isRatioLocked(node)) { setSize(v * curW() / curH(), v); relabel(); }
+        else { node.height(v); node.scaleY(1); }
+      }));
+      if (cls === "Image") {
+        const r = this._row("Keep proportions");
+        const chk = el("input"); chk.type = "checkbox"; chk.checked = isRatioLocked(node);
+        chk.addEventListener("change", () => { node.setAttr("lockRatio", chk.checked); this.engine.syncRatioLock(); this._commit(); });
+        r.appendChild(chk);
+        g.appendChild(r);
+      }
     }
     g.appendChild(num("Rotation", () => node.rotation() || 0, (v) => node.rotation(v)));
 

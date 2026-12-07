@@ -9,8 +9,8 @@
 //
 // Format: "cardforge.cards.v1"
 
-import { renderCardCanvas } from "../render.js";
-import { safeName } from "./png.js";
+import { renderCardCanvas, renderCardCanvasSized } from "../render.js";
+import { safeName, pixelSizeMarkup, wirePixelSize } from "./png.js";
 
 export const JSON_PRESETS = {
   // Cards that are just a screenshot dropped into a full-bleed slot lose a
@@ -20,16 +20,18 @@ export const JSON_PRESETS = {
   small:    { label: "Rendered — 700px JPEG",               target: 700,  mime: "image/jpeg", quality: 0.82 },
   readable: { label: "Rendered — 1000px JPEG",              target: 1000, mime: "image/jpeg", quality: 0.88 },
   full:     { label: "Rendered — full-size PNG",            target: null, mime: "image/png",  quality: 1 },
+  custom:   { label: "Rendered — custom pixel size (PNG)",  custom: true, mime: "image/png",  quality: 1 },
 };
 
-/** The dialog rows pdf.js shows when Output is switched to JSON. */
-export function jsonOptionsMarkup() {
+/** The dialog rows pdf.js shows when Output is switched to JSON. (w, h) = the first card's size. */
+export function jsonOptionsMarkup(w = 300, h = 300) {
   return `
     <div class="prop-row"><label>Image</label>
       <select id="pj-json-preset" style="flex:1">
         ${Object.entries(JSON_PRESETS).map(([k, p]) =>
           `<option value="${k}"${k === "source" ? " selected" : ""}>${p.label}</option>`).join("")}
       </select></div>
+    <div id="pj-json-px" style="display:none">${pixelSizeMarkup("pj-json-px", w, h)}</div>
     <div class="prop-row"><label>Cards per file</label>
       <select id="pj-json-chunk" style="flex:1">
         <option value="0">All in one file</option>
@@ -42,6 +44,16 @@ export function jsonOptionsMarkup() {
       re-encode — which is the truest copy for cards that are just a screenshot in
       a full-bleed slot. The rendered options composite each card through its
       template instead. Copies, paper and duplex don't apply to JSON.</div>`;
+}
+
+/** Wire the custom-pixel-size rows; returns a getter for { outW, outH, fit }. */
+export function wireJsonOptions(root, w, h) {
+  const sel = root.querySelector("#pj-json-preset");
+  const row = root.querySelector("#pj-json-px");
+  const sync = () => { row.style.display = sel.value === "custom" ? "" : "none"; };
+  sel.addEventListener("change", sync);
+  sync();
+  return wirePixelSize(root, "pj-json-px", w, h);
 }
 
 /* ------------------------------------------------------------ images */
@@ -82,6 +94,13 @@ async function sourceImage(item) {
 }
 
 async function cardImage(item, preset) {
+  if (preset.custom) {
+    const canvas = await renderCardCanvasSized({
+      width: item.width, height: item.height, data: item.data,
+      fieldValues: item.fieldValues || {}, ...preset.size,
+    });
+    return { mime: preset.mime, width: canvas.width, height: canvas.height, dataUrl: canvas.toDataURL(preset.mime) };
+  }
   if (preset.raw) {
     const src = await sourceImage(item);
     if (src) return src;
@@ -175,10 +194,11 @@ function progress(total) {
 
 /**
  * Export a print job's cards as JSON instead of a PDF.
- * `opts` is { preset, chunk }, collected by the print job dialog.
+ * `opts` is { preset, chunk, pxSize }, collected by the print job dialog.
  */
 export async function exportItemsJSON(items, opts, scopeLabel, fileName) {
-  const preset = JSON_PRESETS[opts.preset] || JSON_PRESETS.source;
+  let preset = JSON_PRESETS[opts.preset] || JSON_PRESETS.source;
+  if (preset.custom) preset = { ...preset, size: opts.pxSize || { outW: items[0].width, outH: items[0].height, fit: true } };
   const ui = progress(items.length);
   const out = [];
   try {
