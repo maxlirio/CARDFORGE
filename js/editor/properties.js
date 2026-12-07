@@ -3,7 +3,7 @@
 
 const Konva = window.Konva;
 import { createFontCombo, createBoldItalic } from "../ui/text-controls.js";
-import { applyFade, isRatioLocked } from "./canvas.js";
+import { applyFade, applyImageFade, isRatioLocked } from "./canvas.js";
 
 export class PropertiesPanel {
   constructor(hostEl, engine, { onChange }) {
@@ -59,7 +59,13 @@ export class PropertiesPanel {
       g.appendChild(this._numberRow("Bold weight %", node.boldness ? node.boldness() : 0, 0, 100, (v) => { node.boldness(v); this._commit(); }));
       g.appendChild(this._colorRow("Color", node.fill() || "#111111", (v) => { node.fill(v); this._commit(); }));
     } else if (cls === "Image") {
-      // static template image (e.g. a frame): only opacity + arrange below
+      // static template image (e.g. a frame): fade, plus opacity + arrange below
+      const refade = () => { applyImageFade(node); this.engine.layer.batchDraw(); this._commit(); };
+      g.appendChild(this._selectRow("Fade", node.getAttr("fadeDir") || "none",
+        ["none", "left", "right", "up", "down", "edges"],
+        (v) => { node.setAttr("fadeDir", v); refade(); }));
+      g.appendChild(this._rangeRow("Fade amount", node.getAttr("fadeAmt") ?? 0.5,
+        (v) => { node.setAttr("fadeAmt", v); refade(); }));
     } else {
       if (role !== "imageSlot") g.appendChild(this._fillRow(node));
       g.appendChild(this._colorRow("Stroke", normHex(node.stroke()), (v) => { node.stroke(v); this._commit(); }));

@@ -7,6 +7,7 @@
 
 const Konva = window.Konva;
 import { RichText, createRichText, styleToRuns } from "./richtext.js";
+import { applyImageFade } from "./canvas.js";
 
 /* ---------- node factory ---------- */
 function dataToNode(desc) {
@@ -57,7 +58,7 @@ export function buildFromTemplate(engine, data, { interactive }) {
     const src = node.getAttr("src");
     if (node.className === "Image" && src) {
       engine._pendingImages.push(
-        loadImage(src).then((img) => { node.image(img); engine.layer.batchDraw(); }).catch(() => {})
+        loadImage(src).then((img) => { node.image(img); applyImageFade(node); engine.layer.batchDraw(); }).catch(() => {})
       );
     }
   }

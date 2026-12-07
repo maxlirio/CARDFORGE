@@ -82,6 +82,46 @@ export function applyFade(node) {
   }
 }
 
+// Fade a placed image (same fadeDir/fadeAmt attrs as shapes) by cutting an alpha
+// gradient into a copy of the picture. The untouched picture is kept on the node
+// so the fade can be changed or removed; only `src` and the two attrs are saved.
+// "edges" fades all four sides in toward the middle.
+export function applyImageFade(node) {
+  const cur = node.image();
+  const src = cur && cur._cfFadeOf ? cur._cfFadeOf : cur;
+  if (!src) return;
+  const dir = node.getAttr("fadeDir") || "none";
+  if (dir === "none") { if (cur !== src) node.image(src); return; }
+  const amt = Math.min(1, Math.max(0.05, node.getAttr("fadeAmt") ?? 0.5));
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+  if (!w || !h) return;
+
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(src, 0, 0, w, h);
+  ctx.globalCompositeOperation = "destination-in";
+  const cut = (x0, y0, x1, y1, stops) => {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    for (const [at, a] of stops) g.addColorStop(at, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  };
+  const oneWay = [[0, 1], [Math.max(0, 1 - amt), 1], [1, 0]];
+  if (dir === "right") cut(0, 0, w, 0, oneWay);
+  else if (dir === "left") cut(w, 0, 0, 0, oneWay);
+  else if (dir === "down") cut(0, 0, 0, h, oneWay);
+  else if (dir === "up") cut(0, h, 0, 0, oneWay);
+  else { // edges: the same band width on every side
+    const band = (amt * Math.min(w, h)) / 2;
+    const bx = Math.min(0.5, band / w), by = Math.min(0.5, band / h);
+    cut(0, 0, w, 0, [[0, 0], [bx, 1], [1 - bx, 1], [1, 0]]);
+    cut(0, 0, 0, h, [[0, 0], [by, 1], [1 - by, 1], [1, 0]]);
+  }
+  c._cfFadeOf = src;
+  node.image(c);
+}
+
 function hexToRgbParts(hex) {
   const h = hex.length === 4 ? "#" + hex.slice(1).split("").map((c) => c + c).join("") : hex;
   return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0);
